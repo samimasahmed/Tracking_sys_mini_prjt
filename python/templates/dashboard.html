@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Satellite Tracker — Dashboard</title>
+    <meta name="description" content="ESP32 FOC Gimbal Motor Dashboard — Monitor and control BLDC motor via SimpleFOC">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        /* ===== RESET & BASE ===== */
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --bg-primary: #0a0e17;
+            --bg-secondary: #111827;
+            --bg-card: rgba(17, 24, 39, 0.7);
+            --bg-card-hover: rgba(17, 24, 39, 0.9);
+            --bg-input: rgba(31, 41, 55, 0.8);
+            --border-color: rgba(75, 85, 99, 0.4);
+            --border-glow: rgba(59, 130, 246, 0.3);
+            --text-primary: #f3f4f6;
+            --text-secondary: #9ca3af;
+            --text-muted: #6b7280;
+            --accent-blue: #3b82f6;
+            --accent-blue-dim: rgba(59, 130, 246, 0.15);
+            --accent-green: #10b981;
+            --accent-green-dim: rgba(16, 185, 129, 0.15);
+            --accent-red: #ef4444;
+            --accent-red-dim: rgba(239, 68, 68, 0.15);
+            --accent-amber: #f59e0b;
+            --accent-amber-dim: rgba(245, 158, 11, 0.15);
+            --accent-purple: #8b5cf6;
+            --radius: 12px;
+            --shadow: 0 4px 24px rgba(0,0,0,0.4);
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ===== ANIMATED BACKGROUND ===== */
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background:
+                radial-gradient(ellipse 600px 400px at 20% 20%, rgba(59,130,246,0.06) 0%, transparent 70%),
+                radial-gradient(ellipse 500px 500px at 80% 60%, rgba(139,92,246,0.05) 0%, transparent 70%),
+                radial-gradient(ellipse 400px 300px at 50% 90%, rgba(16,185,129,0.04) 0%, transparent 70%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* ===== LAYOUT ===== */
+        .app { position: relative; z-index: 1; }
+
+        .header {
+            padding: 20px 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--border-color);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            background: rgba(10,14,23,0.8);
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+
+        .header-left { display: flex; align-items: center; gap: 14px; }
+
+        .logo {
+            width: 38px; height: 38px;
+            background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple));
+            border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 18px;
+            box-shadow: 0 0 20px rgba(59,130,246,0.25);
+        }
+
+        .header h1 {
+            font-size: 1.15rem;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+        }
+
+        .header h1 span { color: var(--text-muted); font-weight: 400; }
+
+        .status-badge {
+            display: flex; align-items: center; gap: 8px;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 500;
+            transition: all 0.3s ease;
+        }
+
+        .status-badge.online {
+            background: var(--accent-green-dim);
+            color: var(--accent-green);
+            border: 1px solid rgba(16,185,129,0.3);
+        }
+
+        .status-badge.offline {
+            background: var(--accent-red-dim);
+            color: var(--accent-red);
+            border: 1px solid rgba(239,68,68,0.3);
+        }
+
+        .status-dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: currentColor;
+            animation: pulse-dot 2s ease infinite;
+        }
+
+        @keyframes pulse-dot {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(0.8); }
+        }
+
+        .main {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: auto auto;
+            gap: 20px;
+            padding: 24px 32px 40px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        /* ===== CARD ===== */
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            transition: border-color 0.3s ease, box-shadow 0.3s ease;
+            overflow: hidden;
+        }
+
+        .card:hover {
+            border-color: var(--border-glow);
+            box-shadow: 0 0 30px rgba(59,130,246,0.06);
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .card-icon {
+            width: 32px; height: 32px;
+            border-radius: 8px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 15px;
+        }
+
+        .card-title {
+            font-size: 0.9rem;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+        }
+
+        .card-body { padding: 20px; }
+
+        /* ===== CONNECTION CARD ===== */
+        .card.connection { grid-column: 1 / 2; }
+        .card.connection .card-icon { background: var(--accent-blue-dim); }
+
+        .conn-form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+
+        .form-group { display: flex; flex-direction: column; gap: 5px; }
+        .form-group label {
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-muted);
+            font-weight: 500;
+        }
+
+        input, select {
+            background: var(--bg-input);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 9px 12px;
+            color: var(--text-primary);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.82rem;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        input:focus { border-color: var(--accent-blue); }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 9px 18px;
+            border: none;
+            border-radius: 8px;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.82rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            white-space: nowrap;
+        }
+
+        .btn:active { transform: scale(0.97); }
+
+        .btn-primary {
+            background: var(--accent-blue);
+            color: #fff;
+        }
+        .btn-primary:hover { background: #2563eb; box-shadow: 0 0 16px rgba(59,130,246,0.3); }
+
+        .btn-danger {
+            background: var(--accent-red-dim);
+            color: var(--accent-red);
+            border: 1px solid rgba(239,68,68,0.3);
+        }
+        .btn-danger:hover { background: rgba(239,68,68,0.25); }
+
+        .btn-success {
+            background: var(--accent-green-dim);
+            color: var(--accent-green);
+            border: 1px solid rgba(16,185,129,0.3);
+        }
+        .btn-success:hover { background: rgba(16,185,129,0.25); }
+
+        .btn-ghost {
+            background: var(--bg-input);
+            color: var(--text-secondary);
+            border: 1px solid var(--border-color);
+        }
+        .btn-ghost:hover { background: rgba(55,65,81,0.6); color: var(--text-primary); }
+
+        /* ===== MOTOR CONTROL CARD ===== */
+        .card.motor { grid-column: 2 / 3; grid-row: 1 / 3; }
+        .card.motor .card-icon { background: var(--accent-purple); background: linear-gradient(135deg, rgba(139,92,246,0.2), rgba(59,130,246,0.2)); }
+
+        .angle-display {
+            text-align: center;
+            padding: 16px 0 20px;
+        }
+
+        .angle-value {
+            font-size: 3.2rem;
+            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+            letter-spacing: -0.04em;
+            background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .angle-unit { font-size: 1.2rem; color: var(--text-muted); margin-left: 4px; }
+
+        .angle-label {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            margin-top: 4px;
+        }
+
+        /* Gauge visual */
+        .gauge-container {
+            position: relative;
+            width: 220px;
+            height: 120px;
+            margin: 0 auto 20px;
+        }
+
+        .gauge-bg, .gauge-fill {
+            position: absolute;
+            top: 0; left: 0;
+            width: 220px; height: 220px;
+        }
+
+        .gauge-svg {
+            width: 220px;
+            height: 120px;
+            overflow: visible;
+        }
+
+        .gauge-track {
+            fill: none;
+            stroke: rgba(75,85,99,0.3);
+            stroke-width: 10;
+            stroke-linecap: round;
+        }
+
+        .gauge-indicator {
+            fill: none;
+            stroke: url(#gaugeGrad);
+            stroke-width: 10;
+            stroke-linecap: round;
+            transition: stroke-dashoffset 0.4s ease;
+        }
+
+        .gauge-needle {
+            fill: var(--accent-blue);
+            filter: drop-shadow(0 0 6px rgba(59,130,246,0.5));
+            transition: transform 0.4s ease;
+            transform-origin: 110px 110px;
+        }
+
+        /* Slider */
+        .slider-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 0 4px;
+            margin-bottom: 16px;
+        }
+
+        .slider-label {
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            font-family: 'JetBrains Mono', monospace;
+            min-width: 38px;
+            text-align: center;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            flex: 1;
+            height: 6px;
+            background: rgba(75,85,99,0.4);
+            border-radius: 3px;
+            border: none;
+            padding: 0;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: var(--accent-blue);
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(59,130,246,0.4);
+            transition: transform 0.15s;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.15); }
+
+        .motor-actions {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        .motor-input-row {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 16px;
+        }
+
+        .motor-input-row input[type="number"] {
+            width: 100px;
+            text-align: center;
+        }
+
+        /* ===== CONFIG CARD ===== */
+        .card.config .card-icon { background: var(--accent-amber-dim); }
+
+        .config-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        .config-item {
+            padding: 10px 12px;
+            background: var(--bg-input);
+            border-radius: 8px;
+            border: 1px solid transparent;
+            transition: border-color 0.2s;
+        }
+
+        .config-item:hover { border-color: var(--border-color); }
+
+        .config-key {
+            font-size: 0.68rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            margin-bottom: 3px;
+        }
+
+        .config-val {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.88rem;
+            color: var(--text-primary);
+            font-weight: 500;
+        }
+
+        /* ===== SERIAL CONSOLE ===== */
+        .card.console { grid-column: 1 / 3; }
+        .card.console .card-icon { background: var(--accent-green-dim); }
+
+        .console-box {
+            background: #050810;
+            border-radius: 8px;
+            border: 1px solid rgba(75,85,99,0.3);
+            height: 280px;
+            overflow-y: auto;
+            padding: 12px 16px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.78rem;
+            line-height: 1.7;
+            scroll-behavior: smooth;
+        }
+
+        .console-box::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .console-box::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .console-box::-webkit-scrollbar-thumb {
+            background: rgba(75,85,99,0.4);
+            border-radius: 3px;
+        }
+
+        .log-line {
+            display: flex;
+            gap: 10px;
+            animation: fadeIn 0.25s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .log-time {
+            color: var(--text-muted);
+            flex-shrink: 0;
+        }
+
+        .log-msg { color: var(--accent-green); }
+        .log-msg.cmd { color: var(--accent-blue); }
+        .log-msg.err { color: var(--accent-red); }
+        .log-msg.info { color: var(--accent-amber); }
+
+        .console-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 0 10px;
+        }
+
+        .console-toolbar span {
+            font-size: 0.72rem;
+            color: var(--text-muted);
+        }
+
+        /* ===== RESPONSIVE ===== */
+        @media (max-width: 900px) {
+            .main {
+                grid-template-columns: 1fr;
+                padding: 16px;
+            }
+            .card.motor { grid-column: 1; grid-row: auto; }
+            .card.console { grid-column: 1; }
+            .header { padding: 16px; }
+        }
+    </style>
+</head>
+<body>
+<div class="app">
+
+    <!-- HEADER -->
+    <header class="header">
+        <div class="header-left">
+            <div class="logo">🛰</div>
+            <h1>Satellite Tracker <span>/ Dashboard</span></h1>
+        </div>
+        <div id="statusBadge" class="status-badge offline">
+            <span class="status-dot"></span>
+            <span id="statusText">Offline</span>
+        </div>
+    </header>
+
+    <!-- MAIN GRID -->
+    <main class="main">
+
+        <!-- CONNECTION -->
+        <section class="card connection">
+            <div class="card-header">
+                <div class="card-icon">🔌</div>
+                <span class="card-title">ESP32 Connection</span>
+            </div>
+            <div class="card-body">
+                <div class="conn-form">
+                    <div class="form-group">
+                        <label for="serialPort">Serial Port</label>
+                        <input type="text" id="serialPort" value="/dev/ttyUSB0" placeholder="/dev/ttyUSB0" style="width:170px">
+                    </div>
+                    <div class="form-group">
+                        <label for="serialBaud">Baud Rate</label>
+                        <select id="serialBaud" style="width:110px">
+                            <option value="9600">9600</option>
+                            <option value="57600">57600</option>
+                            <option value="115200" selected>115200</option>
+                            <option value="250000">250000</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-primary" id="btnConnect" onclick="connectSerial()">
+                        ⚡ Connect
+                    </button>
+                    <button class="btn btn-danger" id="btnDisconnect" onclick="disconnectSerial()" style="display:none">
+                        ✕ Disconnect
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- MOTOR CONTROL -->
+        <section class="card motor">
+            <div class="card-header">
+                <div class="card-icon">⚙️</div>
+                <span class="card-title">Motor Control — FOC Angle</span>
+            </div>
+            <div class="card-body">
+                <!-- Gauge -->
+                <div class="gauge-container">
+                    <svg class="gauge-svg" viewBox="0 0 220 125">
+                        <defs>
+                            <linearGradient id="gaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" stop-color="#ef4444"/>
+                                <stop offset="50%" stop-color="#3b82f6"/>
+                                <stop offset="100%" stop-color="#10b981"/>
+                            </linearGradient>
+                        </defs>
+                        <!-- Track -->
+                        <path class="gauge-track" d="M 20 110 A 90 90 0 0 1 200 110"/>
+                        <!-- Fill -->
+                        <path class="gauge-indicator" id="gaugeFill" d="M 20 110 A 90 90 0 0 1 200 110"
+                              stroke-dasharray="283" stroke-dashoffset="141.5"/>
+                        <!-- Needle -->
+                        <line id="gaugeNeedle" x1="110" y1="110" x2="110" y2="28"
+                              stroke="var(--accent-blue)" stroke-width="2.5" stroke-linecap="round"
+                              style="filter: drop-shadow(0 0 4px rgba(59,130,246,0.6)); transition: transform 0.4s ease; transform-origin: 110px 110px;"/>
+                        <!-- Center dot -->
+                        <circle cx="110" cy="110" r="6" fill="var(--bg-secondary)" stroke="var(--accent-blue)" stroke-width="2"/>
+                        <!-- Labels -->
+                        <text x="10" y="122" fill="var(--text-muted)" font-size="10" font-family="JetBrains Mono">-90°</text>
+                        <text x="102" y="16" fill="var(--text-muted)" font-size="10" font-family="JetBrains Mono">0°</text>
+                        <text x="190" y="122" fill="var(--text-muted)" font-size="10" font-family="JetBrains Mono">+90°</text>
+                    </svg>
+                </div>
+
+                <!-- Angle display -->
+                <div class="angle-display">
+                    <div>
+                        <span class="angle-value" id="angleValue">0.00</span><span class="angle-unit">°</span>
+                    </div>
+                    <div class="angle-label">Current Motor Angle</div>
+                </div>
+
+                <!-- Slider -->
+                <div class="slider-row">
+                    <span class="slider-label">-90°</span>
+                    <input type="range" id="angleSlider" min="-90" max="90" step="0.5" value="0"
+                           oninput="onSliderChange(this.value)">
+                    <span class="slider-label">+90°</span>
+                </div>
+
+                <!-- Manual input -->
+                <div class="motor-input-row">
+                    <input type="number" id="angleInput" value="0" min="-90" max="90" step="0.5" placeholder="0.0">
+                    <button class="btn btn-primary" onclick="sendAngle()">Send</button>
+                </div>
+
+                <!-- Action buttons -->
+                <div class="motor-actions">
+                    <button class="btn btn-ghost" onclick="sendPreset(-45)">-45°</button>
+                    <button class="btn btn-ghost" onclick="sendPreset(-15)">-15°</button>
+                    <button class="btn btn-success" onclick="centerMotor()">⌖ Center</button>
+                    <button class="btn btn-ghost" onclick="sendPreset(15)">+15°</button>
+                    <button class="btn btn-ghost" onclick="sendPreset(45)">+45°</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- CONFIG -->
+        <section class="card config">
+            <div class="card-header">
+                <div class="card-icon">🎛</div>
+                <span class="card-title">Configuration</span>
+            </div>
+            <div class="card-body">
+                <div class="config-grid">
+                    <div class="config-item">
+                        <div class="config-key">PID Kp</div>
+                        <div class="config-val" id="cfgKp">—</div>
+                    </div>
+                    <div class="config-item">
+                        <div class="config-key">PID Ki</div>
+                        <div class="config-val" id="cfgKi">—</div>
+                    </div>
+                    <div class="config-item">
+                        <div class="config-key">PID Kd</div>
+                        <div class="config-val" id="cfgKd">—</div>
+                    </div>
+                    <div class="config-item">
+                        <div class="config-key">Deadzone</div>
+                        <div class="config-val" id="cfgDeadzone">—</div>
+                    </div>
+                    <div class="config-item">
+                        <div class="config-key">Match Threshold</div>
+                        <div class="config-val" id="cfgThreshold">—</div>
+                    </div>
+                    <div class="config-item">
+                        <div class="config-key">Serial Port</div>
+                        <div class="config-val" id="cfgPort">—</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- SERIAL CONSOLE -->
+        <section class="card console">
+            <div class="card-header">
+                <div class="card-icon">📡</div>
+                <span class="card-title">ESP32 Serial Output</span>
+            </div>
+            <div class="card-body">
+                <div class="console-toolbar">
+                    <span id="logCount">0 entries</span>
+                    <button class="btn btn-ghost" onclick="clearConsole()" style="padding:5px 12px; font-size:0.72rem;">Clear</button>
+                </div>
+                <div class="console-box" id="consoleBox">
+                    <div class="log-line"><span class="log-time">--:--:--</span><span class="log-msg info">Waiting for data…</span></div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+</div>
+
+<script>
+    // ===== STATE =====
+    let logOffset = 0;
+    let isConnected = false;
+    let pollTimer = null;
+
+    // ===== GAUGE HELPERS =====
+    function updateGauge(angleDeg) {
+        // Needle rotation: -90° maps to -90° rotation, 0° maps to 0°, +90° maps to +90°
+        const needle = document.getElementById('gaugeNeedle');
+        needle.style.transform = `rotate(${angleDeg}deg)`;
+
+        // Update display
+        document.getElementById('angleValue').textContent = angleDeg.toFixed(2);
+    }
+
+    // ===== SLIDER =====
+    function onSliderChange(val) {
+        const angle = parseFloat(val);
+        document.getElementById('angleInput').value = angle;
+        updateGauge(angle);
+    }
+
+    // ===== API CALLS =====
+    async function fetchJSON(url, opts) {
+        try {
+            const r = await fetch(url, opts);
+            return await r.json();
+        } catch (e) {
+            console.error('API error:', e);
+            return null;
+        }
+    }
+
+    async function connectSerial() {
+        const port = document.getElementById('serialPort').value;
+        const baud = parseInt(document.getElementById('serialBaud').value);
+        const res = await fetchJSON('/api/connect', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ port, baud }),
+        });
+        if (res) refreshStatus();
+    }
+
+    async function disconnectSerial() {
+        await fetchJSON('/api/disconnect', { method: 'POST' });
+        refreshStatus();
+    }
+
+    async function sendAngle() {
+        const angle = parseFloat(document.getElementById('angleInput').value) || 0;
+        document.getElementById('angleSlider').value = angle;
+        updateGauge(angle);
+        await fetchJSON('/api/send-angle', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ angle }),
+        });
+    }
+
+    function sendPreset(angle) {
+        document.getElementById('angleInput').value = angle;
+        document.getElementById('angleSlider').value = angle;
+        updateGauge(angle);
+        fetchJSON('/api/send-angle', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ angle }),
+        });
+    }
+
+    async function centerMotor() {
+        document.getElementById('angleInput').value = 0;
+        document.getElementById('angleSlider').value = 0;
+        updateGauge(0);
+        await fetchJSON('/api/center', { method: 'POST' });
+    }
+
+    // ===== STATUS POLLING =====
+    async function refreshStatus() {
+        const res = await fetchJSON('/api/status');
+        if (!res) return;
+
+        isConnected = res.connected;
+
+        // Badge
+        const badge = document.getElementById('statusBadge');
+        const text = document.getElementById('statusText');
+        if (isConnected) {
+            badge.className = 'status-badge online';
+            text.textContent = 'Connected';
+            document.getElementById('btnConnect').style.display = 'none';
+            document.getElementById('btnDisconnect').style.display = '';
+        } else {
+            badge.className = 'status-badge offline';
+            text.textContent = 'Offline';
+            document.getElementById('btnConnect').style.display = '';
+            document.getElementById('btnDisconnect').style.display = 'none';
+        }
+
+        // Angle
+        updateGauge(res.current_angle);
+        document.getElementById('angleSlider').value = res.current_angle;
+        document.getElementById('angleInput').value = res.current_angle;
+
+        // Config
+        document.getElementById('cfgKp').textContent = res.pid.kp;
+        document.getElementById('cfgKi').textContent = res.pid.ki;
+        document.getElementById('cfgKd').textContent = res.pid.kd;
+        document.getElementById('cfgDeadzone').textContent = res.pid.deadzone + ' px';
+        document.getElementById('cfgThreshold').textContent = res.match_threshold;
+        document.getElementById('cfgPort').textContent = res.serial_port;
+    }
+
+    // ===== LOG POLLING =====
+    async function pollLogs() {
+        const res = await fetchJSON(`/api/serial-log?since=${logOffset}`);
+        if (!res || !res.entries.length) return;
+
+        const box = document.getElementById('consoleBox');
+        // Clear placeholder on first real data
+        if (logOffset === 0) box.innerHTML = '';
+
+        for (const entry of res.entries) {
+            const line = document.createElement('div');
+            line.className = 'log-line';
+
+            let msgClass = 'log-msg';
+            if (entry.msg.startsWith('>>')) msgClass += ' cmd';
+            else if (entry.msg.startsWith('ERR') || entry.msg.includes('Failed')) msgClass += ' err';
+            else if (entry.msg.startsWith('POS:') || entry.msg.includes('connected') || entry.msg.includes('Dashboard')) msgClass += ' info';
+
+            line.innerHTML = `<span class="log-time">${entry.time}</span><span class="${msgClass}">${escapeHtml(entry.msg)}</span>`;
+            box.appendChild(line);
+        }
+
+        logOffset = res.total;
+        document.getElementById('logCount').textContent = `${res.total} entries`;
+
+        // Auto-scroll
+        box.scrollTop = box.scrollHeight;
+    }
+
+    function clearConsole() {
+        document.getElementById('consoleBox').innerHTML = '';
+    }
+
+    function escapeHtml(s) {
+        const d = document.createElement('div');
+        d.textContent = s;
+        return d.innerHTML;
+    }
+
+    // ===== INIT =====
+    refreshStatus();
+    pollLogs();
+    setInterval(refreshStatus, 2000);
+    setInterval(pollLogs, 500);
+</script>
+</body>
+</html>
